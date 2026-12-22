@@ -1,51 +1,62 @@
-from pydantic import BaseModel
-from typing import Optional
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from .common import UTCDateTime
+
+Username = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=3, max_length=24, pattern=r"^[\w.\-]+$"),
+]
+Password = Annotated[str, StringConstraints(min_length=6, max_length=128)]
 
 
-### Базовая схема (общая)
-class UserBase(BaseModel):
-    username: str
-    active: bool = True
-    team_id: Optional[int] = None
-
-### Создание пользователя
 class UserCreate(BaseModel):
-    username: str
-    password: str
+    username: Username
+    password: Password
 
-### Аутентификация пользователя
+
 class UserLogin(BaseModel):
+    # Без ограничений: старые аккаунты могли регистрироваться по другим правилам
     username: str
     password: str
-    
-class UserPasswChange(BaseModel):
+
+
+class PasswordChange(BaseModel):
+    old_password: str
+    new_password: Password
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
-    password: str
+    username: str
+    team_id: int | None
+    is_admin: bool | None
 
-### Ответ API (без пароля)
-class UserOut(UserBase):
-    id: int
 
-    class Config:
-        from_attributes = True
-
-### Ответ API (без пароля)
-class OneUserOut(UserBase):
-    id: int
-
-### Добавление пользователя в команду
-class UserToTeam(BaseModel):
-    user_id: int
-    team_id: int
-
-### Токен для JWT авторизации
-class Token(BaseModel):
+class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    user: UserOut
 
-class UserProfileOut(BaseModel):
+
+class SolvedTask(BaseModel):
+    task_id: int
+    title: str
+    task_score: int
+    solved_at: UTCDateTime | None
+
+
+class ProfileOut(BaseModel):
     id: int
     username: str
-    team_name: Optional[str] = None
+    team_id: int | None
+    team_name: str | None
     score: int
+    rank: int
     solved_tasks: int
+    total_tasks: int
+    attempts: int
+    solved: list[SolvedTask]

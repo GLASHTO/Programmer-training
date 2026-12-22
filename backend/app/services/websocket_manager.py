@@ -1,39 +1,33 @@
+from collections import defaultdict
+
 from fastapi import WebSocket
-from typing import Dict, List
-import json
+
 
 class ConnectionManager:
-    def __init__(self):
-        # Храним активные соединения в виде: { room_id: [WebSocket, WebSocket, ...] }
-        self.active_connections: Dict[int, List[WebSocket]] = {}
+    """Сокеты только оповещают; само состояние комнаты клиент берёт по HTTP."""
 
-    async def connect(self, websocket: WebSocket, room_id: int):
-        """Принимает соединение и добавляет его в нужную комнату"""
-        await websocket.accept()
-        if room_id not in self.active_connections:
-            self.active_connections[room_id] = []
-        self.active_connections[room_id].append(websocket)
+    def __init__(self) -> None:
+        self._rooms: dict[int, dict[WebSocket, int]] = defaultdict(dict)
 
-    def disconnect(self, websocket: WebSocket, room_id: int):
-        """Удаляет соединение при обрыве/выходе"""
-        if room_id in self.active_connections:
-            if websocket in self.active_connections[room_id]:
-                self.active_connections[room_id].remove(websocket)
-            # Если комната опустела, удаляем ключ для экономии памяти
-            if not self.active_connections[room_id]:
-                del self.active_connections[room_id]
+    def add(self, room_id: int, user_id: int, websocket: WebSocket) -> None:
+        self._rooms[room_id][websocket] = user_id
 
-    async def broadcast(self, message: dict, room_id: int):
-        """Отправляет JSON сообщение всем участникам конкретной комнаты"""
-        if room_id in self.active_connections:
-            # Превращаем dict в JSON строку
-            json_msg = json.dumps(message)
-            for connection in self.active_connections[room_id]:
-                try:
-                    await connection.send_text(json_msg)
-                except Exception as e:
-                    # Если сокет "умер", но не успел удалиться
-                    print(f"WS Error broadcasting: {e}")
+    def remove(self, room_id: int, websocket: WebSocket) -> None:
+        self._rooms[room_id].pop(websocket, None)
+        if not self._rooms[room_id]:
+            del self._rooms[room_id]
 
-# Создаем единственный экземпляр менеджера
+    def online(self, room_id: int) -> set[int]:
+        return set(self._rooms[room_id].values()) if room_id in self._rooms else set()
+
+    async def broadcast(self, room_id: int, event: str, **data) -> None:
+        if room_id not in self._rooms:
+            return
+        for websocket in list(self._rooms[room_id]):
+            try:
+                await websocket.send_json({"event": event, **data})
+            except Exception:  # соединение оборвалось; его уберёт обработчик сокета
+                continue
+
+
 manager = ConnectionManager()

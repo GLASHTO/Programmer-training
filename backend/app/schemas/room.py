@@ -1,32 +1,59 @@
-from pydantic import BaseModel
-from typing import List, Optional
-from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
+
 from app.models.room import RoomStatus
 
+from .common import Code, UTCDateTime
+from .game import RunOut, TaskPublic
+
+
 class RoomCreate(BaseModel):
-    task_ids: List[int] # Список ID задач, которые будут в гонке
-    time_limit_seconds: int = 0 # 0 означает без лимита
+    task_ids: list[int] = Field(min_length=1, max_length=30)
+    time_limit_seconds: int = Field(0, ge=0, le=24 * 3600, description="0 — без ограничения")
+
 
 class RoomJoin(BaseModel):
-    code: str
+    code: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=10)]
 
-class RoomOut(BaseModel):
+
+class RoomSummary(BaseModel):
     id: int
     code: str
-    creator_id: int
     status: RoomStatus
-    time_limit_seconds: int
-    created_at: datetime
+    is_host: bool
+    tasks_count: int
+    participants_count: int
+    created_at: UTCDateTime
 
-    class Config:
-        from_attributes = True
 
-class ParticipantOut(BaseModel):
+class Racer(BaseModel):
     user_id: int
     username: str
     score: int
-    completed_tasks_count: int
+    completed: int
+    online: bool
 
-class RoomDetailsOut(RoomOut):
-    participants: List[ParticipantOut] = []
-    # Можно добавить список задач, если нужно
+
+class RoomState(BaseModel):
+    id: int
+    code: str
+    status: RoomStatus
+    host_id: int
+    host_name: str
+    time_limit_seconds: int
+    remaining_seconds: float | None  # None — гонка не идёт или без лимита
+    tasks_count: int
+    is_participant: bool
+    current_task: TaskPublic | None  # только участнику и только во время гонки
+    racers: list[Racer]  # уже отсортированы по местам
+
+
+class RoomSubmit(BaseModel):
+    task_id: int
+    code: Code
+
+
+class RoomSubmitOut(RunOut):
+    correct: bool
+    awarded_points: int

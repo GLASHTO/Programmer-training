@@ -8,7 +8,8 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from app.core.config import settings
-from app.core.database import Base  # Все ваши модели должны быть подключены здесь
+from app.core.database import Base
+import app.models  # noqa: F401 — без этого autogenerate считает, что таблиц нет, и предлагает удалить их все
 
 # Конфигурация Alembic
 config = context.config

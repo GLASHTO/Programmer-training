@@ -1,71 +1,56 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
-from typing import List
+from typing import Annotated
 
-from app.core.database import get_db
-from app.models.submission import UserScore, TeamScore
-from app.schemas.submission import UserRankOut, TeamRankOut
-from app.models.user import User
-from app.models.game import Team
+from fastapi import APIRouter, Query
+from sqlalchemy import func
 
+from app.api.deps import DB, CurrentUser
+from app.models import Team, TeamScore, User, UserScore
+from app.schemas.game import TeamRank, UserRank
 
 router = APIRouter(prefix="/leaderboard", tags=["Leaderboard"])
 
-@router.get("/users", response_model=List[UserRankOut])
-def get_users_leaderboard(db: Session = Depends(get_db), limit: int = 50):
-    """Получить топ индивидуальных игроков"""
-    # Делаем запрос: Пользователь, Название команды (если есть), Баллы (или 0)
-    users_data = (
-        db.query(
-            User.username,
-            Team.team_name,
-            func.coalesce(UserScore.user_score, 0).label("score")
-        )
-        .outerjoin(UserScore, User.id == UserScore.user_id) # Цепляем баллы
-        .outerjoin(Team, User.team_id == Team.id) # Цепляем команду
-        .filter(User.active == True) # Исключаем удаленных/забаненных
-        .order_by(desc("score")) # Сортируем по убыванию
-        .limit(limit) # Ограничиваем топ (например, топ-50)
-        .all()
-    )
-
-    # Добавляем поле rank (место)
-    leaderboard = [
-        {
-            "rank": index + 1,
-            "username": row.username,
-            "team_name": row.team_name,
-            "score": row.score
-        }
-        for index, row in enumerate(users_data)
-    ]
-    
-    return leaderboard
+Limit = Annotated[int, Query(ge=1, le=200)]
 
 
-@router.get("/teams", response_model=List[TeamRankOut])
-def get_teams_leaderboard(db: Session = Depends(get_db), limit: int = 50):
-    """Получить топ команд"""
-    
-    teams_data = (
-        db.query(
-            Team.team_name,
-            func.coalesce(TeamScore.team_score, 0).label("score")
-        )
-        .outerjoin(TeamScore, Team.id == TeamScore.team_id)
-        .order_by(desc("score"))
+def _with_ranks(rows) -> list[tuple[int, object]]:
+    """Равные очки — равное место, как и в профиле: 1, 2, 2, 4."""
+    ranked, rank, previous = [], 0, None
+    for position, row in enumerate(rows, start=1):
+        if row.score != previous:
+            rank, previous = position, row.score
+        ranked.append((rank, row))
+    return ranked
+
+
+@router.get("/users", response_model=list[UserRank])
+def users_leaderboard(db: DB, _: CurrentUser, limit: Limit = 50):
+    score = func.coalesce(UserScore.user_score, 0)
+    rows = (
+        db.query(User.id.label("user_id"), User.username, Team.team_name, score.label("score"))
+        .outerjoin(UserScore, UserScore.user_id == User.id)
+        .outerjoin(Team, Team.id == User.team_id)
+        .filter(User.active.is_(True))
+        .order_by(score.desc(), User.id)
         .limit(limit)
         .all()
     )
+    return [UserRank(rank=rank, **row._mapping) for rank, row in _with_ranks(rows)]
 
-    leaderboard = [
-        {
-            "rank": index + 1,
-            "team_name": row.team_name,
-            "score": row.score
-        }
-        for index, row in enumerate(teams_data)
-    ]
-    
-    return leaderboard
+
+@router.get("/teams", response_model=list[TeamRank])
+def teams_leaderboard(db: DB, _: CurrentUser, limit: Limit = 50):
+    score = func.coalesce(TeamScore.team_score, 0)
+    members = db.query(func.count(User.id)).filter(User.team_id == Team.id).scalar_subquery()
+    rows = (
+        db.query(
+            Team.id.label("team_id"),
+            Team.team_name,
+            members.label("members_count"),
+            score.label("score"),
+        )
+        .outerjoin(TeamScore, TeamScore.team_id == Team.id)
+        .order_by(score.desc(), Team.id)
+        .limit(limit)
+        .all()
+    )
+    return [TeamRank(rank=rank, **row._mapping) for rank, row in _with_ranks(rows)]

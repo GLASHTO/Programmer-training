@@ -1,18 +1,13 @@
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
+
 from .config import settings
 
-# Создаем движок подключения
-engine = create_engine(settings.DATABASE_URL)
-
-# Создаем фабрику сессий
+engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-# Базовый класс для моделей
 Base = declarative_base()
 
-# Зависимость для эндпоинтов (Dependency Injection)
+
 def get_db():
     db = SessionLocal()
     try:

@@ -37,8 +37,7 @@ class UserScore(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     user_score = Column(Integer, nullable=False, default=0)
 
-    # Добавляем cascade="all, delete" на уровне SQLAlchemy
-    user = relationship("User", back_populates="score", cascade="all, delete")
+    user = relationship("User", back_populates="score")
     
 #
 
