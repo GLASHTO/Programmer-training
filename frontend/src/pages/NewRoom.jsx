@@ -8,10 +8,15 @@ import { duration, points, tasksCount } from '../format.js'
 const LIMITS = [0, 10, 15, 20, 30, 45, 60, 90, 120]
 const MAX_TASKS = 30
 
+const normalize = (text) => text.toLowerCase().replaceAll('ё', 'е')
+
 function Builder({ tasks }) {
   const navigate = useNavigate()
   const [chosen, setChosen] = useState([])
   const [minutes, setMinutes] = useState(30)
+  const [query, setQuery] = useState('')
+  const words = normalize(query).split(/\s+/).filter(Boolean)
+  const shown = tasks.filter((t) => words.every((word) => normalize(t.title).includes(word)))
   const picked = chosen.map((id) => tasks.find((t) => t.id === id))
   const total = (key) => picked.reduce((sum, t) => sum + t[key], 0)
 
@@ -32,8 +37,15 @@ function Builder({ tasks }) {
     <div className="columns">
       <section>
         <h2>Задачи</h2>
+        <input
+          type="search"
+          aria-label="Поиск по названию"
+          placeholder="Поиск по названию"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <ul className="list picker">
-          {tasks.map((task) => (
+          {shown.map((task) => (
             <li key={task.id}>
               <label>
                 <input
@@ -48,6 +60,11 @@ function Builder({ tasks }) {
             </li>
           ))}
         </ul>
+        {!shown.length && (
+          <p className="muted" role="status">
+            {tasks.length ? 'Ничего не нашлось. Попробуйте другое название.' : 'Задач пока нет.'}
+          </p>
+        )}
       </section>
       <section className="sticky">
         <h2>Порядок в гонке</h2>
